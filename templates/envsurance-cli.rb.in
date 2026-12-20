@@ -1,0 +1,47 @@
+# templates/envsurance-cli.rb.in (homebrew-tap)
+# The formula of Envsurance's command line version. scripts/bump.sh writes it as Formula/envsurance-cli.rb
+# for each release of envsurance/envsurance, with the version and the SHA-256 of envsurance.py filled in,
+# below a header of its own that replaces these comment lines. Change this file, never the formula.
+# The test backs up a .env file through age and restores it, as a user would.
+class EnvsuranceCli < Formula
+  include Language::Python::Shebang
+
+  desc "Encrypted, dated backups of .env files and keys"
+  homepage "https://envsurance.com/"
+  url "https://github.com/envsurance/envsurance/releases/download/v@VERSION@/envsurance.py"
+  sha256 "@CLI_SHA256@"
+  license "MIT"
+
+  livecheck do
+    url :stable
+    strategy :github_latest
+  end
+
+  depends_on "age"
+  depends_on "python@3.15"
+
+  def install
+    bin.install "envsurance.py" => "envsurance"
+    rewrite_shebang detected_python_shebang, bin/"envsurance"
+  end
+
+  test do
+    assert_match version.to_s, shell_output("#{bin}/envsurance --version")
+
+    identity = shell_output("#{Formula["age"].opt_bin}/age-keygen -pq 2>/dev/null")
+    recipient = identity[/^# public key: (age1pq1\S+)$/, 1]
+    refute_nil recipient
+
+    (testpath/"project/.env").write "TOKEN=brew-test\n"
+    (testpath/"backups").mkpath
+    system bin/"envsurance", "backup", "--folder", testpath/"project", "--to", testpath/"backups",
+           "--recipient", recipient, "--computer", "test", "--quiet"
+    snapshot = Dir[testpath/"backups/Envsurance/test/env-*.tar.gz.age"].first
+    refute_nil snapshot
+
+    (testpath/"restored").mkpath
+    pipe_output("#{bin}/envsurance restore #{snapshot} --to #{testpath}/restored", identity, 0)
+    restored = Dir.glob("#{testpath}/restored/**/.env", File::FNM_DOTMATCH)
+    assert_equal ["TOKEN=brew-test\n"], restored.map { |path| File.read(path) }
+  end
+end

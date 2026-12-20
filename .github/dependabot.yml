@@ -1,0 +1,19 @@
+# .github/dependabot.yml (homebrew-tap)
+# The workflow pins each action to a commit, so their updates arrive here, once a month, grouped into one
+# pull request, and only for releases that are at least 7 days old.
+#
+# Works once Dependabot alerts and Dependabot security updates are on, in this repo's settings, under
+# Advanced Security.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        applies-to: version-updates
+        patterns:
+          - '*'

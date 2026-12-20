@@ -1,0 +1,30 @@
+# templates/envsurance.rb.in (homebrew-tap)
+# The cask of the Envsurance Mac app. scripts/bump.sh writes it as Casks/envsurance.rb for each release of
+# envsurance/envsurance, with the version and the SHA-256 of the disk image filled in, below a header of
+# its own that replaces these comment lines. Change this file, never Casks/envsurance.rb.
+cask "envsurance" do
+  version "@VERSION@"
+  sha256 "@DMG_SHA256@"
+
+  url "https://github.com/envsurance/envsurance/releases/download/v#{version}/Envsurance-#{version}.dmg",
+      verified: "github.com/envsurance/envsurance/"
+  name "Envsurance"
+  desc "Encrypted, dated backups of .env files and keys"
+  homepage "https://envsurance.com/"
+
+  livecheck do
+    url :url
+    strategy :github_latest
+  end
+
+  depends_on macos: :sequoia
+
+  app "Envsurance.app"
+
+  uninstall quit: "com.envsurance.app"
+
+  zap trash: [
+    "~/Library/Application Scripts/com.envsurance.app",
+    "~/Library/Containers/com.envsurance.app",
+  ]
+end

@@ -1,0 +1,152 @@
+# .github/workflows/bump.yml (homebrew-tap)
+# Every day, and by hand from the Actions tab: proposes the latest release of envsurance/envsurance as a pull
+# request that updates Casks/envsurance.rb and Formula/envsurance-cli.rb. Josh merges it as envsurance-nn.
+#
+# Two jobs, so the job that runs downloaded code holds no write access:
+#   check    reads only. scripts/bump.sh downloads the release and checks its files against GitHub's
+#            attestation and SHA256SUMS, then writes the cask and the formula. Homebrew then checks them
+#            for real: brew style and brew audit, then it installs the app, checks its signature, and
+#            uninstalls it, and installs the command line version and runs the formula's test, which backs
+#            up a file through age and restores it.
+#   propose  runs no downloaded code. It commits the two files the check job passed on to a branch
+#            bump-VERSION, pushes it and opens the pull request, unless that branch exists already.
+# A pull request opened with this workflow's token starts no workflow, so the check job is its test, and the
+# tap requires no check before a merge.
+#
+# Needs one switch in this repo's settings: Actions, General, Workflow permissions, Allow GitHub Actions to
+# create and approve pull requests.
+name: Bump
+
+on:
+  schedule:
+    - cron: '17 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bump
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check the latest release
+    runs-on: macos-26
+    timeout-minutes: 45
+    outputs:
+      bump: ${{ steps.bump.outputs.bump }}
+      version: ${{ steps.bump.outputs.version }}
+    env:
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_ENV_HINTS: '1'
+    steps:
+      # Actions are pinned to a commit; the comment names the release that commit is. Dependabot updates both.
+      - name: Check out the tap
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The latest release, checked, as a cask and a formula
+        id: bump
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/bump.sh
+
+      - name: Homebrew's style and audit
+        if: steps.bump.outputs.bump == 'yes'
+        env:
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          set -euo pipefail
+          brew update
+          # brew audit reads a tap, so this checkout is tapped, with the two files committed on a local branch
+          git switch --create "bump-$VERSION"
+          git add Casks/envsurance.rb Formula/envsurance-cli.rb
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit --quiet --message "Envsurance $VERSION"
+          brew tap envsurance/tap "$GITHUB_WORKSPACE"
+          brew style --cask envsurance/tap/envsurance
+          brew style --formula envsurance/tap/envsurance-cli
+          brew audit --strict --online --cask envsurance/tap/envsurance
+          brew audit --strict --online --formula envsurance/tap/envsurance-cli
+
+      - name: Install, check and uninstall the app
+        if: steps.bump.outputs.bump == 'yes'
+        run: |
+          set -euo pipefail
+          brew install --cask envsurance/tap/envsurance
+          codesign --verify --deep --strict --verbose=2 /Applications/Envsurance.app
+          spctl --assess --type execute --verbose=4 /Applications/Envsurance.app
+          brew uninstall --cask --zap envsurance/tap/envsurance
+
+      - name: Install, test and uninstall the command line version
+        if: steps.bump.outputs.bump == 'yes'
+        run: |
+          set -euo pipefail
+          brew install envsurance/tap/envsurance-cli
+          envsurance --version
+          brew test envsurance/tap/envsurance-cli
+          brew uninstall envsurance/tap/envsurance-cli
+
+      - name: Pass the two files on
+        if: steps.bump.outputs.bump == 'yes'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bump
+          path: |
+            Casks/envsurance.rb
+            Formula/envsurance-cli.rb
+          if-no-files-found: error
+          retention-days: 3
+
+  propose:
+    name: Propose it as a pull request
+    needs: check
+    if: needs.check.outputs.bump == 'yes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      # This job pushes a branch, so it keeps the checkout's credentials. It runs only git and gh.
+      - name: Check out the tap
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: The two files the check passed
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bump
+          path: ${{ runner.temp }}/bump
+
+      - name: Branch, commit and pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          set -euo pipefail
+          branch="bump-$VERSION"
+          if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
+            echo "The branch $branch exists already, so Envsurance $VERSION was proposed before. Nothing to do."
+            exit 0
+          fi
+          git switch --create "$branch"
+          mkdir -p Casks Formula
+          cp "$RUNNER_TEMP/bump/Casks/envsurance.rb" Casks/envsurance.rb
+          cp "$RUNNER_TEMP/bump/Formula/envsurance-cli.rb" Formula/envsurance-cli.rb
+          git add Casks/envsurance.rb Formula/envsurance-cli.rb
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit --quiet --message "Envsurance $VERSION"
+          git push --quiet origin "$branch"
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          {
+            echo "Envsurance $VERSION: https://github.com/envsurance/envsurance/releases/tag/v$VERSION"
+            echo
+            echo "Its files matched GitHub's attestation of the release and its SHA256SUMS. In $run the"
+            echo "cask and the formula passed brew style and brew audit, the app installed with a valid"
+            echo "signature, and the formula's test backed up a file through age and restored it."
+          } > "$RUNNER_TEMP/body.md"
+          gh pr create --base main --head "$branch" --title "Envsurance $VERSION" --body-file "$RUNNER_TEMP/body.md"
