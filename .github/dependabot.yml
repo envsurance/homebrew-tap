@@ -1,19 +1,19 @@
 # .github/dependabot.yml (homebrew-tap)
-# The workflow pins each action to a commit, so their updates arrive here, once a month, grouped into one
-# pull request, and only for releases that are at least 7 days old.
+# Dependabot opens no pull request in this repo. The rule (pillar-security, Dependencies): alerts tell, nothing is
+# opened or merged by a bot, and the dependency wave clears what has gathered.
 #
-# Works once Dependabot alerts and Dependabot security updates are on, in this repo's settings, under
-# Advanced Security.
+# Two switches in the repo, under Settings, then Advanced Security:
+#   Dependabot alerts             ON   an advisory for an action the workflows pin shows under Security
+#   Dependabot security updates   OFF  with it on, Dependabot opens a pull request for each fix
+# This file cannot switch security updates off: only that setting can. The limit of 0 below switches off
+# version updates, the other kind of pull request.
+#
+# The workflows pin each action to a commit. From the root of the repo this lists the pins that have a newer
+# release:  node ~/Documents/GitHub/skillz/kit/base/pins.mjs .
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: monthly
-    cooldown:
-      default-days: 7
-    groups:
-      github-actions:
-        applies-to: version-updates
-        patterns:
-          - '*'
+      interval: monthly # the file format asks for one; with the limit at 0 nothing is opened
+    open-pull-requests-limit: 0

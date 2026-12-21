@@ -9,9 +9,10 @@
 #            uninstalls it, and installs the command line version and runs the formula's test, which backs
 #            up a file through age and restores it.
 #   propose  runs no downloaded code. It commits the two files the check job passed on to a branch
-#            bump-VERSION, pushes it and opens the pull request, unless that branch exists already.
-# A pull request opened with this workflow's token starts no workflow, so the check job is its test, and the
-# tap requires no check before a merge.
+#            bump-VERSION, pushes it and opens the pull request, unless that branch exists already. Then it
+#            starts .github/workflows/check.yml on that branch: a pull request opened with this workflow's
+#            token starts no workflow by itself, and the ruleset on main requires the check
+#            "typecheck, lint, test" before a merge.
 #
 # Needs one switch in this repo's settings: Actions, General, Workflow permissions, Allow GitHub Actions to
 # create and approve pull requests.
@@ -41,7 +42,8 @@ jobs:
       HOMEBREW_NO_ANALYTICS: '1'
       HOMEBREW_NO_ENV_HINTS: '1'
     steps:
-      # Actions are pinned to a commit; the comment names the release that commit is. Dependabot updates both.
+      # Actions are pinned to a commit; the comment names the release that commit is. The dependency wave raises
+      # both, from what kit/base/pins.mjs lists.
       - name: Check out the tap
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -110,6 +112,8 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      # To start the check on the pull request's branch
+      actions: write
     steps:
       # This job pushes a branch, so it keeps the checkout's credentials. It runs only git and gh.
       - name: Check out the tap
@@ -150,3 +154,5 @@ jobs:
             echo "signature, and the formula's test backed up a file through age and restored it."
           } > "$RUNNER_TEMP/body.md"
           gh pr create --base main --head "$branch" --title "Envsurance $VERSION" --body-file "$RUNNER_TEMP/body.md"
+          gh workflow run check.yml --repo "$GITHUB_REPOSITORY" --ref "$branch"
+          echo "Started the check on $branch, which the pull request needs before a merge."

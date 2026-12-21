@@ -1,0 +1,92 @@
+# .github/workflows/check.yml (homebrew-tap)
+# The one required check of the tap, "typecheck, lint, test", on every pull request and by hand.
+#
+# The scripts have to parse. Then the cask and the formula are written again from the templates, by
+# scripts/render.sh, and Homebrew checks them:
+#   after the first release, with the version and the SHA-256 that Casks/envsurance.rb and
+#     Formula/envsurance-cli.rb hold: brew style, then brew audit, which reads the release and the homepage
+#   before it, with a placeholder version and SHA-256: brew style only, since there is no release to audit
+# A pull request that bump.yml opens gets this check too: a pull request opened with a workflow's token starts no
+# workflow by itself, so bump.yml starts this one on the pull request's branch, and its check lands on the commit
+# the pull request shows. bump.yml has already installed and tested both by then.
+#
+# Reads the repo, needs no secret, and pushes nothing: the files it writes stay on the runner.
+name: Check
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: typecheck, lint, test
+    runs-on: macos-26
+    timeout-minutes: 20
+    env:
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_ENV_HINTS: '1'
+    steps:
+      # Actions are pinned to a commit; the comment names the release that commit is. The dependency wave raises
+      # both, from what kit/base/pins.mjs lists.
+      - name: Check out the tap
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The scripts parse
+        run: |
+          set -euo pipefail
+          for script in scripts/*.sh; do
+            bash -n "$script"
+            echo "$script parses"
+          done
+
+      - name: The cask and the formula, written from the templates
+        id: render
+        run: |
+          set -euo pipefail
+          if [ -f Casks/envsurance.rb ] && [ -f Formula/envsurance-cli.rb ]; then
+            version=$(sed -n -E 's/^  version "([^"]*)"$/\1/p' Casks/envsurance.rb)
+            dmg_sha=$(sed -n -E 's/^  sha256 "([0-9a-f]{64})"$/\1/p' Casks/envsurance.rb)
+            cli_sha=$(sed -n -E 's/^  sha256 "([0-9a-f]{64})"$/\1/p' Formula/envsurance-cli.rb)
+            echo "released=yes" >> "$GITHUB_OUTPUT"
+            echo "Written for Envsurance $version, the release the tap holds"
+          else
+            version=0.0.0
+            dmg_sha=0000000000000000000000000000000000000000000000000000000000000000
+            cli_sha=$dmg_sha
+            echo "released=no" >> "$GITHUB_OUTPUT"
+            echo "No release in the tap yet: written with a placeholder version, for brew style only"
+          fi
+          bash scripts/render.sh "$PWD" templates/envsurance.rb.in Casks/envsurance.rb "$version" "$dmg_sha" "$cli_sha"
+          bash scripts/render.sh "$PWD" templates/envsurance-cli.rb.in Formula/envsurance-cli.rb "$version" \
+            "$dmg_sha" "$cli_sha"
+          # brew reads a tap from a repository, so the files are committed on a local branch of this checkout
+          git switch --create check-local
+          git add Casks/envsurance.rb Formula/envsurance-cli.rb
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit --quiet --message 'Written by the check'
+          fi
+
+      - name: Homebrew's style, and its audit once there is a release
+        env:
+          RELEASED: ${{ steps.render.outputs.released }}
+        run: |
+          set -euo pipefail
+          brew update
+          brew tap envsurance/tap "$GITHUB_WORKSPACE"
+          brew style --cask envsurance/tap/envsurance
+          brew style --formula envsurance/tap/envsurance-cli
+          if [ "$RELEASED" = yes ]; then
+            brew audit --strict --online --cask envsurance/tap/envsurance
+            brew audit --strict --online --formula envsurance/tap/envsurance-cli
+          fi
