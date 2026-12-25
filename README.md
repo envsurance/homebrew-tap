@@ -5,7 +5,7 @@ The Homebrew tap of [Envsurance](https://github.com/envsurance/envsurance), whic
 
 ## Install
 
-From the first release, 0.9.0, on:
+Envsurance is a public beta. Its first release is 0.9.0, and the tap offers each release within a day.
 
 ```bash
 brew install envsurance/tap/envsurance
@@ -25,4 +25,4 @@ Every day [a workflow](.github/workflows/bump.yml) reads the latest release of e
 
 To change the cask or the formula, change its template. The next release writes the files in `Casks` and `Formula` again.
 
-Every pull request, the ones the workflow opens included, passes [one check](.github/workflows/check.yml), "typecheck, lint, test", before it can merge: the cask and the formula are written again from the templates and checked with `brew style`, and with `brew audit` once there is a release. Pull requests are merged as one squashed commit.
+Every pull request, the ones the workflow opens included, passes [one check](.github/workflows/check.yml), "typecheck, lint, test", before it can merge: the cask and the formula are written again from the templates and checked with `brew style`, and with `brew audit` once there is a release. Pull requests are merged as one squashed commit. When GitHub has no Mac for one of these runs within 15 minutes it stops the run, and [another workflow](.github/workflows/retry.yml) puts it back in the line.
