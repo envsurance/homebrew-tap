@@ -2,13 +2,16 @@
 # Every day, and by hand from the Actions tab: proposes the latest release of envsurance/envsurance as a pull
 # request that updates Casks/envsurance.rb and Formula/envsurance-cli.rb. Josh merges it as envsurance-nn.
 #
-# Two jobs, so the job that runs downloaded code holds no write access:
-#   check    reads only. scripts/bump.sh downloads the release and checks its files against GitHub's
-#            attestation and SHA256SUMS, then writes the cask and the formula. Homebrew then checks them
-#            for real: brew style and brew audit, then it installs the app, checks its signature, and
-#            uninstalls it, and installs the command line version and runs the formula's test, which backs
-#            up a file through age and restores it.
-#   propose  runs no downloaded code. It commits the two files the check job passed on to a branch
+# Three jobs, so the jobs that run downloaded code hold no write access, and only what needs a Mac runs on one:
+#   check    on Linux, reads only. scripts/bump.sh downloads the release and checks its files against GitHub's
+#            attestation and SHA256SUMS, then writes the cask and the formula. Homebrew then checks both with
+#            brew style, and the formula with brew audit, installs the command line version, and runs the formula's
+#            test, which backs up a file through age and restores it.
+#   app      on a Mac, reads only. brew audit checks the cask against the release, then Homebrew installs the app,
+#            macOS checks its signature and its notarization, and it is uninstalled. The Mac is one of GitHub's
+#            Intel ones, since those with Apple silicon are short since November 2026: the app is the same file for
+#            both. When there is none, .github/workflows/retry.yml puts the run back in the line.
+#   propose  on Linux, runs no downloaded code. It commits the two files the check job passed on to a branch
 #            bump-VERSION, pushes it and opens the pull request, unless that branch exists already. Then it
 #            starts .github/workflows/check.yml on that branch: a pull request opened with this workflow's
 #            token starts no workflow by itself, and the ruleset on main requires the check
@@ -30,17 +33,18 @@ concurrency:
   group: bump
   cancel-in-progress: false
 
+env:
+  HOMEBREW_NO_ANALYTICS: '1'
+  HOMEBREW_NO_ENV_HINTS: '1'
+
 jobs:
   check:
     name: Check the latest release
-    runs-on: macos-26
-    timeout-minutes: 45
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     outputs:
       bump: ${{ steps.bump.outputs.bump }}
       version: ${{ steps.bump.outputs.version }}
-    env:
-      HOMEBREW_NO_ANALYTICS: '1'
-      HOMEBREW_NO_ENV_HINTS: '1'
     steps:
       # Actions are pinned to a commit; the comment names the release that commit is. The dependency wave raises
       # both, from what kit/base/pins.mjs lists.
@@ -55,12 +59,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/bump.sh
 
-      - name: Homebrew's style and audit
+      - name: Homebrew's style, and its audit of the formula
         if: steps.bump.outputs.bump == 'yes'
         env:
           VERSION: ${{ steps.bump.outputs.version }}
         run: |
           set -euo pipefail
+          # GitHub's Linux runner carries Homebrew, but not on the PATH
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
           brew update
           # brew audit reads a tap, so this checkout is tapped, with the two files committed on a local branch
           git switch --create "bump-$VERSION"
@@ -71,22 +77,13 @@ jobs:
           brew tap envsurance/tap "$GITHUB_WORKSPACE"
           brew style --cask envsurance/tap/envsurance
           brew style --formula envsurance/tap/envsurance-cli
-          brew audit --strict --online --cask envsurance/tap/envsurance
           brew audit --strict --online --formula envsurance/tap/envsurance-cli
-
-      - name: Install, check and uninstall the app
-        if: steps.bump.outputs.bump == 'yes'
-        run: |
-          set -euo pipefail
-          brew install --cask envsurance/tap/envsurance
-          codesign --verify --deep --strict --verbose=2 /Applications/Envsurance.app
-          spctl --assess --type execute --verbose=4 /Applications/Envsurance.app
-          brew uninstall --cask --zap envsurance/tap/envsurance
 
       - name: Install, test and uninstall the command line version
         if: steps.bump.outputs.bump == 'yes'
         run: |
           set -euo pipefail
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
           brew install envsurance/tap/envsurance-cli
           envsurance --version
           brew test envsurance/tap/envsurance-cli
@@ -103,9 +100,51 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  app:
+    name: Install the app on a Mac
+    needs: check
+    if: needs.check.outputs.bump == 'yes'
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    steps:
+      - name: Check out the tap
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The two files the check passed
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bump
+          path: ${{ runner.temp }}/bump
+
+      - name: Homebrew's audit of the cask
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          set -euo pipefail
+          brew update
+          git switch --create "bump-$VERSION"
+          mkdir -p Casks
+          cp "$RUNNER_TEMP/bump/Casks/envsurance.rb" Casks/envsurance.rb
+          git add Casks/envsurance.rb
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit --quiet --message "Envsurance $VERSION"
+          brew tap envsurance/tap "$GITHUB_WORKSPACE"
+          brew audit --strict --online --cask envsurance/tap/envsurance
+
+      - name: Install, check and uninstall the app
+        run: |
+          set -euo pipefail
+          brew install --cask envsurance/tap/envsurance
+          codesign --verify --deep --strict --verbose=2 /Applications/Envsurance.app
+          spctl --assess --type execute --verbose=4 /Applications/Envsurance.app
+          brew uninstall --cask --zap envsurance/tap/envsurance
+
   propose:
     name: Propose it as a pull request
-    needs: check
+    needs: [check, app]
     if: needs.check.outputs.bump == 'yes'
     runs-on: ubuntu-24.04
     timeout-minutes: 10

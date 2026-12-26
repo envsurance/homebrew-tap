@@ -1,14 +1,18 @@
 # .github/workflows/check.yml (homebrew-tap)
-# The one required check of the tap, "typecheck, lint, test", on every pull request and by hand.
+# The one required check of the tap, "typecheck, lint, test", on every pull request and by hand. It runs on Linux,
+# so a merge never waits for one of GitHub's Macs, which are short since November 2026.
 #
 # The scripts have to parse. Then the cask and the formula are written again from the templates, by
 # scripts/render.sh, and Homebrew checks them:
 #   after the first release, with the version and the SHA-256 that Casks/envsurance.rb and
-#     Formula/envsurance-cli.rb hold: brew style, then brew audit, which reads the release and the homepage
+#     Formula/envsurance-cli.rb hold: brew style, then brew audit, which for the formula reads the release and the
+#     homepage too
 #   before it, with a placeholder version and SHA-256: brew style only, since there is no release to audit
+# What only a Mac can say about the cask, bump.yml has checked before it proposes a release: it audits the cask against
+# the release, installs the app, and checks its signature.
 # A pull request that bump.yml opens gets this check too: a pull request opened with a workflow's token starts no
 # workflow by itself, so bump.yml starts this one on the pull request's branch, and its check lands on the commit
-# the pull request shows. bump.yml has already installed and tested both by then.
+# the pull request shows.
 #
 # Reads the repo, needs no secret, and pushes nothing: the files it writes stay on the runner.
 name: Check
@@ -27,7 +31,7 @@ concurrency:
 jobs:
   check:
     name: typecheck, lint, test
-    runs-on: macos-26
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       HOMEBREW_NO_ANALYTICS: '1'
@@ -82,11 +86,13 @@ jobs:
           RELEASED: ${{ steps.render.outputs.released }}
         run: |
           set -euo pipefail
+          # GitHub's Linux runner carries Homebrew, but not on the PATH
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
           brew update
           brew tap envsurance/tap "$GITHUB_WORKSPACE"
           brew style --cask envsurance/tap/envsurance
           brew style --formula envsurance/tap/envsurance-cli
           if [ "$RELEASED" = yes ]; then
-            brew audit --strict --online --cask envsurance/tap/envsurance
+            brew audit --strict --cask envsurance/tap/envsurance
             brew audit --strict --online --formula envsurance/tap/envsurance-cli
           fi
