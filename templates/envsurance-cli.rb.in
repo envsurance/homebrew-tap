@@ -28,7 +28,7 @@ class EnvsuranceCli < Formula
   test do
     assert_match version.to_s, shell_output("#{bin}/envsurance --version")
 
-    identity = shell_output("#{Formula["age"].opt_bin}/age-keygen -pq 2>/dev/null")
+    identity = shell_output("#{formula_opt_bin("age")}/age-keygen -pq 2>/dev/null")
     recipient = identity[/^# public key: (age1pq1\S+)$/, 1]
     refute_nil recipient
 

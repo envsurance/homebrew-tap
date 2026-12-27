@@ -1,0 +1,5 @@
+# .gitignore (homebrew-tap)
+# What the Supabase CLI leaves behind when a script asks it something in this folder. The tap has no database.
+supabase/
+
+.DS_Store
