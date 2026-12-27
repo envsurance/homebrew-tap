@@ -14,8 +14,8 @@
 #   propose  on Linux, runs no downloaded code. It commits the two files the check job passed on to a branch
 #            bump-VERSION, pushes it and opens the pull request, unless that branch exists already. Then it
 #            starts .github/workflows/check.yml on that branch: a pull request opened with this workflow's
-#            token starts no workflow by itself, and the ruleset on main requires the check
-#            "typecheck, lint, test" before a merge.
+#            token starts no workflow by itself, and nothing is merged before the check
+#            "typecheck, lint, test" is green.
 #
 # Needs one switch in this repo's settings: Actions, General, Workflow permissions, Allow GitHub Actions to
 # create and approve pull requests.
@@ -75,6 +75,8 @@ jobs:
             -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit --quiet --message "Envsurance $VERSION"
           brew tap envsurance/tap "$GITHUB_WORKSPACE"
+          # Homebrew 7 reads nothing from a tap that isn't its own until it is trusted, and brew audit then stops
+          brew trust envsurance/tap
           brew style --cask envsurance/tap/envsurance
           brew style --formula envsurance/tap/envsurance-cli
           brew audit --strict --online --formula envsurance/tap/envsurance-cli
@@ -132,6 +134,7 @@ jobs:
             -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit --quiet --message "Envsurance $VERSION"
           brew tap envsurance/tap "$GITHUB_WORKSPACE"
+          brew trust envsurance/tap
           brew audit --strict --online --cask envsurance/tap/envsurance
 
       - name: Install, check and uninstall the app
