@@ -6,8 +6,7 @@ cask "envsurance" do
   version "@VERSION@"
   sha256 "@DMG_SHA256@"
 
-  url "https://github.com/envsurance/envsurance/releases/download/v#{version}/Envsurance-#{version}.dmg",
-      verified: "github.com/envsurance/envsurance/"
+  url "https://github.com/envsurance/envsurance/releases/download/v#{version}/Envsurance-#{version}.dmg"
   name "Envsurance"
   desc "Encrypted, dated backups of .env files and keys"
   homepage "https://envsurance.com/"
