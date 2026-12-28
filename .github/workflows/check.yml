@@ -95,7 +95,9 @@ jobs:
           brew trust envsurance/tap
           brew style --cask envsurance/tap/envsurance
           brew style --formula envsurance/tap/envsurance-cli
-          brew audit --strict --cask envsurance/tap/envsurance
+          # The audit reads Homebrew's list of packages for one system. On Linux it asks for a Mac without a version
+          # when a cask runs on Macs only, and Homebrew publishes no list for that, so the Mac is named.
+          brew audit --strict --cask --os=tahoe --arch=arm envsurance/tap/envsurance
           if [ "$RELEASED" = yes ]; then
             brew audit --strict --online --formula envsurance/tap/envsurance-cli
           else
